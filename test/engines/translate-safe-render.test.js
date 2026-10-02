@@ -145,7 +145,8 @@ const SCREENS = [
   game("sketch", "sketch, drawing", HOST, sketch()),
   game("sketch", "sketch, guessing after a correct guess", P2, sketch({
     word: undefined, revealIn: 3, roundWinnerId: "p3",
-    guesses: [{ playerId: "p2", text: "tower", correct: false }, { playerId: "p3", text: "lighthouse", correct: true }],
+    // A correct guess carries no text: the server announces it, never shows it.
+    guesses: [{ playerId: "p2", text: "tower", correct: false }, { playerId: "p3", correct: true }],
   })),
   game("sketch", "sketch reveal", P2, sketch({ status: "reveal", timer: null, roundWinnerId: "p3" })),
 

@@ -128,7 +128,7 @@ Server to client: `welcome`, `state`, `vote_state`, `room`, `error`, `resume_fai
 
 `welcome` carries `{ id, resumeToken }`; the token goes only to its owner, never into `room`/`state`/`vote_state` or the logs. The server closes a socket with code **4000** when its seat was resumed on a newer socket (last connection wins); the client must not auto-reconnect after a 4000.
 
-Emoji and Sketch serialise state per-player to hide secret words. All other games broadcast identical state to everyone.
+Emoji and Sketch serialise state per-player to hide secret words. All other games broadcast identical state to everyone. Sketch's shared guess feed never carries a correct guess's text: it holds `{ playerId, correct: true }` and the client announces it, because the feed reaches players who haven't guessed yet.
 
 ### Room Lifecycle
 
@@ -151,7 +151,7 @@ Two tiers tracked separately:
 ### Timers
 
 - Snake ticks every 120ms
-- Bomber Arena ticks every 100ms (movement); the round timer counts down from the same loop via an accumulator
+- Bomber Arena ticks every 100ms (movement); the round timer counts down from the same loop via an accumulator. At `round_end` that loop is replaced by a 1000ms display loop for the countdown; it must be started before `startPendingAdvance`, because `startLoop` clears pending advances
 - All other game/voting timers tick every 1000ms
 - WebSocket ping/pong heartbeat runs every 15s to keep connections alive through proxies and load balancers
 - Resume grace: one `setTimeout` per away player (`RESUME_GRACE_MS`, default 45s), cleared on resume
@@ -245,7 +245,7 @@ A **pre-push git hook** runs `npm run test:all` automatically before every `git 
 
 `docs/second-review-2026-09.md` is an independent adversarial review of v1.17.0–v1.21.0 (2026-09-19) and the v1.22.x fixes that came out of it: ten findings, the probes that reproduced them, the mutation testing, the latency breakdown, and the infrastructure checklist. Read it before trusting that a green suite means much here.
 
-`docs/qa-fleet-2026-09.md` is the 2026-09-20 parallel gameplay QA run (186 games across 147 rooms, bots driving the real protocol): the three major fairness bugs fixed in v1.22.3, **nine minor findings that are still open** with file:line for each, and two agent results that did not survive verification. The bots themselves are in `tools/qa-bots/` (not part of `test:all` — exploratory QA and by-hand repros; see its README).
+`docs/qa-fleet-2026-09.md` is the 2026-09-20 parallel gameplay QA run (186 games across 147 rooms, bots driving the real protocol): the three major fairness bugs fixed in v1.22.3, the nine minor findings fixed in v1.22.5 (with what changed for each), **one open product question** (Type Racer still lets gibberish "finish"), and two agent results that did not survive verification. The bots themselves are in `tools/qa-bots/` (not part of `test:all` — exploratory QA and by-hand repros; see its README).
 
 **Two testing gotchas that run recorded, both worth knowing before writing a test here:**
 - **The harness hides the resume grace.** `startServer()` defaults `RESUME_GRACE_MS=0`, so every disconnect suite asserts the *post*-grace world while production spends 45s in the pre-grace one. `bomber-disconnect.test.js` passed for exactly that reason while a disconnected player could really win a Bomber round. `grace-stale-roster.test.js` sets the grace on purpose — **write disconnect tests both ways.**

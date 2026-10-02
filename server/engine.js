@@ -187,10 +187,12 @@ export function stepGame(state, rng) {
 }
 
 export function setSnakeDirection(state, playerId, dir) {
-  if (!dir || !DIRECTION_KEYS.includes(dir)) return state;
+  // Either case, like Bomber: a lower-case name used to be dropped with no error.
+  const name = typeof dir === "string" ? dir.toUpperCase() : null;
+  if (!DIRECTION_KEYS.includes(name)) return state;
   const snake = state.snakes.get(playerId);
   if (!snake || !snake.alive) return state;
-  const nextDir = DIRECTIONS[dir];
+  const nextDir = DIRECTIONS[name];
   if (isOpposite(snake.direction, nextDir)) return state;
   const updated = { ...snake, pendingDirection: nextDir };
   const snakes = new Map(state.snakes);

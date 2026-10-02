@@ -7,7 +7,8 @@ targeted probes for anything an agent reported.
 
 **Scale:** 186 games across 147 rooms; peak 17 concurrent rooms / 117 seats.
 **Outcome:** 3 major bugs, all fixed in v1.22.3. 9 minor/cosmetic findings, all
-still open and listed below. The server itself was clean.
+fixed in v1.22.5 (listed below). One product question is still open. The server
+itself was clean.
 
 Harness and repro scripts live in [`tools/qa-bots/`](../tools/qa-bots/README.md).
 
@@ -77,23 +78,28 @@ snake.
 
 ---
 
-## Still open
+## Minor findings: fixed in v1.22.5
 
-Nothing below is fixed. Ordered by how much a real player would notice.
+All nine were fixed test-first. The engine-level tests are in
+`test/engines/qa-fleet-minor.test.js`; #4 needs a live server and is in
+`test/integration/bomber-roundend-timer.test.js`. Each "refused" assertion has a
+positive control showing the same action shape works when valid.
 
-| # | Game | Finding | Ref |
+| # | Game | Finding | Fix |
 |---|---|---|---|
-| 1 | Trivia | `submitAnswer` checks `typeof index !== "number"` but never `Number.isInteger`, so `1.5` is stored, counts toward `allAnswered`, can never match the answer — and the duplicate guard then **permanently locks that player out of correcting it**. Cost a player a point in a real run. One-word fix: add `!Number.isInteger(index)`. | `server/trivia-engine.js:527` |
-| 2 | Emoji | `slice(0, 30)` counts UTF-16 code units, so a multi-byte emoji is split and a **lone high surrogate (`0xD83D`) reaches guessers' screens** as a broken glyph. Reachable in ordinary play — the picker allows stacking composite emoji to the cap. | `server/emoji-engine.js:374` |
-| 3 | Emoji | Same line does `String(emojis)` with no type check: `null` → `"null"`, `[a,b]` → `"a,b"`, `{}` → `"[object Object]"` are all accepted as the round's clue. | `server/emoji-engine.js:374` |
-| 4 | Bomber | Round-end timer freezes instead of counting down — `startBomberLoop` calls `stopLoop` the instant status becomes `round_end`, while the client renders `{timer}s` unconditionally. Looks like a hang; the advance still fires correctly. | `server/index.js:1866` (`startBomberLoop`), `src/games/BomberGame.jsx` |
-| 5 | Sketch | A correct guess is broadcast **verbatim** in the shared `guesses` feed, publishing the answer to guessers who haven't guessed. **Not exploitable** — verified a second guesser scoring the leaked word gained 0 points (`roundWinnerId !== null` blocks later guesses), the window is ~1.7 s before the reveal shows the word anyway, and the word is never leaked before the first correct guess. Worth masking as "X guessed it!" like other drawing games. | `server/sketch-engine.js:290` + `:382` |
-| 6 | Snake | `setSnakeDirection` accepts **only uppercase** directions and `handleInput` never normalises, so anything else is silently discarded — no error, no feedback. Not user-facing (the client sends uppercase) but inconsistent with Bomber, which does `toLowerCase()` and accepts both. See the methodology note below for what this cost us. | `server/engine.js:190` |
-| 7 | Word Chain | `String(word)` coercion — a JSON `null` becomes `"null"`, which is a real ENABLE2k word, and is accepted as a legal move. Raw-WebSocket only; no unfair advantage. | `server/wordchain-engine.js:62` |
-| 8 | Word Chain | Stale `invalidReason` survives into `round_end`: it is reset on the "round continues" branches but not the "round ends" ones. The client never renders it there today. | `server/wordchain-engine.js:95,146,213,233` |
-| 9 | Word Chain | A submit that normalises to `""` gets no feedback at all and can leave a misleading stale reason on screen. Raw-WebSocket only. | `server/wordchain-engine.js:62-63` |
+| 1 | Trivia | `submitAnswer` accepted `1.5` or `NaN`, which could never match, and the duplicate guard then locked the player out of correcting it. | Requires `Number.isInteger(index)`. |
+| 2 | Emoji | `slice(0, 30)` counted UTF-16 units, so a multi-byte emoji could be cut in half and a lone surrogate reached guessers. | The clue is capped at 30 grapheme clusters (`Intl.Segmenter`), so no emoji, composite or not, is split. A 60 code-point backstop covers one "character" built from endless combining marks. |
+| 3 | Emoji | `String(emojis)` turned `null`, arrays and objects into the round's clue. | Non-strings are refused. |
+| 4 | Bomber | The round-end countdown froze: the loop was stopped on `round_end`, so `tickBomberTimer` (which already counts down there) never ran. | `round_end` gets its own 1 s display loop. It must start **before** `startPendingAdvance`, because `startLoop` clears pending advances. Test: the countdown ticks and round 2 still starts exactly once. Checked in a browser: `3S, 2S, 1S`, then round 2. |
+| 5 | Sketch | A correct guess was broadcast verbatim in the shared feed. | `serializeSketch` sends `{ playerId, correct: true }` with no text; the client shows "X guessed it!". The drawer still sees the word, and reveal is unchanged. |
+| 6 | Snake | `setSnakeDirection` accepted only upper case and dropped anything else silently. | Accepts either case, like Bomber. A reversal and a non-string are still refused. |
+| 7 | Word Chain | `String(word)` made JSON `null` the real word "null". | Non-strings leave the state untouched. |
+| 8 | Word Chain | A stale `invalidReason` survived into `round_end`. | Cleared in both round-ending branches (timeout and disconnect). |
+| 9 | Word Chain | A submit that normalised to `""` gave no feedback and could leave a stale reason on screen. | Returns `invalidReason: "not_a_word"`. |
 
-### One open design question
+---
+
+## Still open: one design question
 
 **Type Racer still lets gibberish "finish."** `finished` is decided from length +
 elapsed time, never content, so 118 characters of junk still counts as a finish
@@ -113,7 +119,7 @@ means revisiting decision #3, which is a product call.
 Worth recording, because both failure modes are easy to repeat:
 
 1. **A whole Snake suite was invalid.** The agent sent lowercase directions;
-   `setSnakeDirection` accepts only uppercase and discards silently. It was
+   `setSnakeDirection` accepted only uppercase and discarded silently (it takes either case since v1.22.5). It was
    testing a game where *no input ever registered* and reported every check as
    passing — including "direction reversal correctly refused", when in truth
    everything was refused. Caught by noticing all 8 snakes died in ~1.6 s every
@@ -122,7 +128,7 @@ Worth recording, because both failure modes are easy to repeat:
    correctly, Snake is healthy — 45 s / 374 ticks with 8 snakes, tick p50 131 ms
    / p99 134 ms against a 120 ms target, growth and food respawn verified, 0
    anomalies.
-2. **A CRITICAL was really a LOW** (Sketch, open item #5 above) — corrected after
+2. **A CRITICAL was really a LOW** (Sketch, minor finding #5 above) — corrected after
    testing exploitability directly rather than reasoning from the code.
 
 **The rule both point at:** a silently-ignored action is indistinguishable from a

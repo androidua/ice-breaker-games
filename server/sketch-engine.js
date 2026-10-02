@@ -379,7 +379,11 @@ export function serializeSketch(state, forPlayerId, { withStrokes = true } = {})
     gameType: "sketch",
     status: state.status,
     drawerId: state.drawerId,
-    guesses: state.guesses.slice(-FEED_GUESSES),
+    // A correct guess is announced, never shown: this feed reaches players who
+    // haven't guessed yet, and the word is theirs to find.
+    guesses: state.guesses
+      .slice(-FEED_GUESSES)
+      .map((g) => (g.correct ? { playerId: g.playerId, correct: true } : g)),
     round: state.round,
     timer: state.timer,
     scores: Object.fromEntries(state.scores),

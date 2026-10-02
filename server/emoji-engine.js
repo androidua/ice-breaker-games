@@ -367,11 +367,31 @@ export function handleEmojiAction(state, playerId, action) {
   }
 }
 
+// A clue is at most 30 characters as a player sees them, i.e. grapheme clusters.
+// Cutting by UTF-16 unit split emoji in half: a lone surrogate reached every
+// guesser as a broken glyph, and a composite emoji lost its tail. The code-point
+// cap is only an abuse backstop for one "character" built from endless combining
+// marks; the picker itself tops out near 40 UTF-16 units.
+const MAX_CLUE_CHARS = 30;
+const MAX_CLUE_CODEPOINTS = 60;
+const clueSegmenter = new Intl.Segmenter("en", { granularity: "grapheme" });
+
+function clampClue(raw) {
+  const kept = [];
+  for (const { segment } of clueSegmenter.segment(raw)) {
+    kept.push(segment);
+    if (kept.length === MAX_CLUE_CHARS) break;
+  }
+  return Array.from(kept.join("")).slice(0, MAX_CLUE_CODEPOINTS).join("");
+}
+
 function submitEmojis(state, playerId, emojis) {
   if (state.status !== "composing") return state;
   if (playerId !== state.storytellerId) return state;
+  // String(null) is "null" and String({}) is "[object Object]": refuse, don't coerce.
+  if (typeof emojis !== "string") return state;
 
-  const cleaned = String(emojis).trim().slice(0, 30);
+  const cleaned = clampClue(emojis.trim());
   if (cleaned.length === 0) return state;
 
   return {

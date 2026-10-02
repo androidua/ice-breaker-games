@@ -228,8 +228,11 @@ export default function SketchGame({ game, room, me, send }) {
           <div className="guess-feed" translate="no">
             {game.guesses.map((g, i) => (
               <div key={i} className={`guess-item ${g.correct ? "guess-correct" : ""}`}>
-                <strong>{playerName(g.playerId)}:</strong> {g.text}
-                {g.correct && " ✓"}
+                {g.correct ? (
+                  <><strong>{playerName(g.playerId)}</strong> guessed it! ✓</>
+                ) : (
+                  <><strong>{playerName(g.playerId)}:</strong> {g.text}</>
+                )}
               </div>
             ))}
           </div>

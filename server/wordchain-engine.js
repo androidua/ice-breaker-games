@@ -59,8 +59,13 @@ function submitWord(state, playerId, word) {
   if (state.status !== "playing") return state;
   if (playerId !== state.currentPlayerId) return state;
 
-  const w = String(word).trim().toLowerCase().replace(/[^a-z]/g, "");
-  if (w.length === 0) return state;
+  // String(null) is "null", which is a real dictionary word: refuse, don't coerce.
+  if (typeof word !== "string") return state;
+
+  const w = word.trim().toLowerCase().replace(/[^a-z]/g, "");
+  // Digits or symbols only. Say so, rather than leaving the screen as it was
+  // (and a stale reason from an earlier attempt on it).
+  if (w.length === 0) return { ...state, invalidReason: "not_a_word" };
 
   // Must start with last letter of current word (if there is one)
   if (state.currentWord !== null) {
@@ -127,6 +132,7 @@ export function eliminateCurrentPlayer(state) {
       roundWinnerId: winnerId,
       scores,
       timer: REVEAL_DURATION,
+      invalidReason: null,
     };
   }
 
@@ -188,6 +194,7 @@ export function removeWordChainPlayer(state, playerId) {
       roundWinnerId: winnerId,
       scores,
       timer: REVEAL_DURATION,
+      invalidReason: null,
     };
   }
 

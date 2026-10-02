@@ -1885,6 +1885,14 @@ function startBomberLoop(room) {
       awardRoundWins(room, room.game.roundWinnerIds);
       sendRoomUpdate(room);
       broadcastGameState(room);
+      // The engine counts the round-end timer down too (tickBomberTimer); it just
+      // had no clock, so the "next round" countdown froze on screen. startLoop
+      // clears pendingAdvance, so this has to start before it.
+      startLoop(room, 1000, () => {
+        if (!room.game || room.game.status !== "round_end") return;
+        room.game = tickBomberTimer(room.game);
+        broadcastGameState(room);
+      });
       // Auto-advance after round end delay (tracked so a host skip can cancel it)
       startPendingAdvance(room, room.game.timer * 1000, () => {
         if (!room || room.status !== "playing") return;
