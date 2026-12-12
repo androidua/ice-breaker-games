@@ -410,7 +410,7 @@ export default function App() {
         <div className="footer-center">
           A personal project by{" "}
           <a
-            href="https://github.com/androidua/ice-breaker-games"
+            href="https://dmytrobondarenko.dev/"
             target="_blank"
             rel="noopener noreferrer"
             className="credit-link"
