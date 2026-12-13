@@ -1,7 +1,7 @@
 {
   "name": "huddle-play-room",
   "private": true,
-  "version": "1.22.6",
+  "version": "1.22.7",
   "type": "module",
   "engines": {
     "node": ">=22"
@@ -24,7 +24,7 @@
     "@sentry/react": "^10.75.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "ws": "^8.21.3"
+    "ws": "^8.23.2"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^4.3.1",
