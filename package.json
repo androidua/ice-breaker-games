@@ -1,7 +1,7 @@
 {
   "name": "huddle-play-room",
   "private": true,
-  "version": "1.22.7",
+  "version": "1.23.0",
   "type": "module",
   "engines": {
     "node": ">=22"

@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 const MAX_SCREENSHOT_BYTES = 2 * 1024 * 1024; // 2MB
 
@@ -23,6 +23,15 @@ export default function FeedbackModal({ onClose }) {
   const [serverError, setServerError] = useState("");
   const fileRef = useRef(null);
   const openedAt = useRef(Date.now());
+  const dialogRef = useRef(null);
+
+  // A native modal dialog moves focus in, keeps it there, closes on Escape and
+  // puts focus back on the button that opened it.
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog.open) dialog.showModal();
+  }, []);
+  const close = () => dialogRef.current?.close(); // fires onClose below
 
   function handleScreenshot(e) {
     const file = e.target.files?.[0];
@@ -91,21 +100,11 @@ export default function FeedbackModal({ onClose }) {
         return;
       }
       setSubmitted(true);
-      setTimeout(() => onClose(), 2000);
+      setTimeout(close, 2000);
     } catch {
       setServerError("Something went wrong. Please try again.");
       setSubmitting(false);
     }
-  }
-
-  if (submitted) {
-    return (
-      <div className="feedback-backdrop" onClick={onClose}>
-        <div className="feedback-modal" onClick={(e) => e.stopPropagation()}>
-          <div className="feedback-success">Thanks for your feedback!</div>
-        </div>
-      </div>
-    );
   }
 
   const types = [
@@ -115,89 +114,113 @@ export default function FeedbackModal({ onClose }) {
   ];
 
   return (
-    <div className="feedback-backdrop" onClick={onClose}>
-      <div className="feedback-modal" onClick={(e) => e.stopPropagation()}>
+    <dialog
+      ref={dialogRef}
+      className="feedback-backdrop"
+      aria-labelledby="feedback-title"
+      onClose={onClose}
+      onClick={(e) => { if (e.target === dialogRef.current) close(); }}
+      // Snake and Bomber listen for WASD and Space on the window; without this
+      // those keys never reach the form when it is opened during a game.
+      onKeyDown={(e) => e.stopPropagation()}
+      onKeyUp={(e) => e.stopPropagation()}
+    >
+      {submitted ? (
+      <div className="feedback-modal">
+        <div className="feedback-success" id="feedback-title" role="status">Thanks for your feedback!</div>
+      </div>
+      ) : (
+      <div className="feedback-modal">
         <div className="feedback-header">
-          <span className="feedback-title">Send Feedback</span>
-          <button type="button" className="feedback-close" onClick={onClose}>✕</button>
+          <h2 className="feedback-title" id="feedback-title">Send Feedback</h2>
+          <button type="button" className="feedback-close" aria-label="Close" onClick={close}>✕</button>
         </div>
 
         <form onSubmit={handleSubmit}>
           <div className="feedback-field">
-            <label className="feedback-label">Type *</label>
-            <div className="feedback-types">
+            <span className="feedback-label" id="feedback-type-label">Type *</span>
+            <div className="feedback-types" role="group" aria-labelledby="feedback-type-label">
               {types.map((t) => (
                 <button
                   key={t.key}
                   type="button"
                   className={`feedback-type-btn${type === t.key ? ` selected ${t.key}` : ""}`}
+                  aria-pressed={type === t.key}
                   onClick={() => { setType(t.key); setErrors((prev) => ({ ...prev, type: undefined })); }}
                 >
                   {t.icon} {t.label}
                 </button>
               ))}
             </div>
-            {errors.type && <div className="feedback-error">{errors.type}</div>}
+            {errors.type && <div className="feedback-error" role="alert">{errors.type}</div>}
           </div>
 
           <div className="feedback-field">
-            <label className="feedback-label">Your Name *</label>
+            <label className="feedback-label" htmlFor="feedback-name">Your Name *</label>
             <input
               type="text"
+              id="feedback-name"
               className={`feedback-input${errors.name ? " invalid" : ""}`}
+              aria-invalid={Boolean(errors.name)}
               value={name}
               onChange={(e) => setName(e.target.value)}
               maxLength={50}
               placeholder="Jane Doe"
             />
-            {errors.name && <div className="feedback-error">{errors.name}</div>}
+            {errors.name && <div className="feedback-error" role="alert">{errors.name}</div>}
           </div>
 
           <div className="feedback-field">
-            <label className="feedback-label">Subject *</label>
+            <label className="feedback-label" htmlFor="feedback-subject">Subject *</label>
             <input
               type="text"
+              id="feedback-subject"
               className={`feedback-input${errors.subject ? " invalid" : ""}`}
+              aria-invalid={Boolean(errors.subject)}
               value={subject}
               onChange={(e) => setSubject(e.target.value)}
               maxLength={100}
               placeholder="Brief summary of your feedback"
             />
-            {errors.subject && <div className="feedback-error">{errors.subject}</div>}
+            {errors.subject && <div className="feedback-error" role="alert">{errors.subject}</div>}
           </div>
 
           <div className="feedback-field">
-            <label className="feedback-label">Description *</label>
+            <label className="feedback-label" htmlFor="feedback-description">Description *</label>
             <textarea
+              id="feedback-description"
               className={`feedback-input feedback-textarea${errors.description ? " invalid" : ""}`}
+              aria-invalid={Boolean(errors.description)}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               maxLength={2000}
               placeholder="Describe the issue or idea..."
               rows={3}
             />
-            {errors.description && <div className="feedback-error">{errors.description}</div>}
+            {errors.description && <div className="feedback-error" role="alert">{errors.description}</div>}
           </div>
 
           <div className="feedback-field">
-            <label className="feedback-label feedback-optional">Email <span>(optional)</span></label>
+            <label className="feedback-label feedback-optional" htmlFor="feedback-email">Email <span>(optional)</span></label>
             <input
               type="email"
+              id="feedback-email"
               className={`feedback-input${errors.email ? " invalid" : ""}`}
+              aria-invalid={Boolean(errors.email)}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               maxLength={100}
               placeholder="you@example.com"
             />
-            {errors.email && <div className="feedback-error">{errors.email}</div>}
+            {errors.email && <div className="feedback-error" role="alert">{errors.email}</div>}
           </div>
 
           <div className="feedback-field">
-            <label className="feedback-label feedback-optional">Screenshot <span>(optional)</span></label>
+            <span className="feedback-label feedback-optional">Screenshot <span>(optional)</span></span>
             {screenshot ? (
               <div className="feedback-screenshot-preview">
                 <img src={screenshot} alt="Screenshot preview" />
-                <button type="button" className="feedback-screenshot-remove" onClick={removeScreenshot}>✕</button>
+                <button type="button" className="feedback-screenshot-remove" aria-label="Remove screenshot" onClick={removeScreenshot}>✕</button>
                 <span className="feedback-screenshot-name">{screenshotName}</span>
               </div>
             ) : (
@@ -208,11 +231,11 @@ export default function FeedbackModal({ onClose }) {
                   type="file"
                   accept="image/*"
                   onChange={handleScreenshot}
-                  style={{ display: "none" }}
+                  className="feedback-file-input"
                 />
               </label>
             )}
-            {errors.screenshot && <div className="feedback-error">{errors.screenshot}</div>}
+            {errors.screenshot && <div className="feedback-error" role="alert">{errors.screenshot}</div>}
           </div>
 
           {/* Honeypot — hidden from humans, bots fill it in */}
@@ -228,13 +251,14 @@ export default function FeedbackModal({ onClose }) {
             />
           </div>
 
-          {serverError && <div className="feedback-error feedback-server-error">{serverError}</div>}
+          {serverError && <div className="feedback-error feedback-server-error" role="alert">{serverError}</div>}
 
           <button type="submit" className="feedback-submit" disabled={submitting}>
             {submitting ? "Sending..." : "Submit"}
           </button>
         </form>
       </div>
-    </div>
+      )}
+    </dialog>
   );
 }

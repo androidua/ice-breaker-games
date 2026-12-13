@@ -22,7 +22,7 @@ export function createVotingState() {
 }
 
 export function submitVote(state, playerId, game) {
-  if (!AVAILABLE_GAMES.includes(game)) return state;
+  if (!AVAILABLE_GAMES.includes(game) || state.votes.get(playerId) === game) return state;
   const votes = new Map(state.votes);
   votes.set(playerId, game);
   return { ...state, votes };

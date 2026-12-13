@@ -99,6 +99,11 @@ export function createIpLimiter({ max, windowMs, now = Date.now }) {
       entry.count++;
       return entry.count > max;
     },
+    // true when the budget is already spent; doesn't count as a hit itself
+    spent(ip) {
+      const entry = hits.get(ip);
+      return Boolean(entry) && now() <= entry.resetAt && entry.count >= max;
+    },
     sweep() {
       const t = now();
       for (const [ip, entry] of hits) if (t > entry.resetAt) hits.delete(ip);

@@ -524,7 +524,7 @@ export function handleTriviaAction(state, playerId, action) {
 
 function submitAnswer(state, playerId, index) {
   if (state.status !== "question") return state;
-  if (typeof index !== "number" || index < 0 || index > 3) return state;
+  if (!Number.isInteger(index) || index < 0 || index > 3) return state;
   if (state.answers.has(playerId)) return state;
 
   const answers = new Map(state.answers);

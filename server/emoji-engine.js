@@ -371,7 +371,8 @@ function submitEmojis(state, playerId, emojis) {
   if (state.status !== "composing") return state;
   if (playerId !== state.storytellerId) return state;
 
-  const cleaned = String(emojis).trim().slice(0, 30);
+  if (typeof emojis !== "string") return state;
+  const cleaned = emojis.trim().slice(0, 30);
   if (cleaned.length === 0) return state;
 
   return {
@@ -394,7 +395,8 @@ function submitEmojiGuess(state, playerId, text) {
   const limit = getGuessLimit(state.playerIds.length);
   if ((state.guessAttempts.get(playerId) || 0) >= limit) return state;
 
-  const guess = String(text).trim().slice(0, 200);
+  if (typeof text !== "string") return state;
+  const guess = text.trim().slice(0, 200);
   if (guess.length === 0) return state;
 
   const answer = state.prompt.text.toLowerCase();

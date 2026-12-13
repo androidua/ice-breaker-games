@@ -111,6 +111,7 @@ export function handleBomberAction(state, playerId, action) {
   }
 
   if (action.kind === "stop") {
+    if (!player.moving) return state;
     const players = new Map(state.players);
     // Only apply a tap-step if the player hasn't moved at all since the key was pressed.
     // If the tick already moved them (position changed), skip — avoids double-move.

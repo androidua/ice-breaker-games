@@ -29,6 +29,7 @@ before(async () => {
   mkdirSync(join(dist, "assets"));
   mkdirSync(join(dist, "logos"));
   writeFileSync(join(dist, "index.html"), "<!doctype html><title>t</title>");
+  writeFileSync(join(dist, "games-for-team-calls.html"), "<!doctype html><title>team</title>");
   writeFileSync(join(dist, "robots.txt"), "User-agent: *\nAllow: /\n");
   writeFileSync(join(dist, "sitemap.xml"), "<?xml version=\"1.0\"?><urlset/>");
   writeFileSync(join(dist, "manifest.webmanifest"), "{}");
@@ -80,6 +81,20 @@ test("an IPv6 loopback Host is local too, not a foreign host", async () => {
   }
   // A bracketed host that isn't loopback still redirects.
   assert.equal((await get("/", "[2001:db8::1]:8080")).statusCode, 301);
+});
+
+test("real pages answer 200, made-up addresses 404 (still with the start screen)", async () => {
+  for (const path of ["/", "/?ref=x", "/games-for-team-calls"]) {
+    const res = await get(path);
+    assert.equal(res.statusCode, 200, path);
+    assert.match(res.headers["content-type"], /^text\/html/);
+  }
+  for (const path of ["/no-such-page", "/.env", "/server/index.js", "/games-for-team-calls/x"]) {
+    const res = await get(path);
+    assert.equal(res.statusCode, 404, path);
+    assert.match(res.headers["content-type"], /^text\/html/);
+    assert.equal(res.headers["cache-control"], "no-cache");
+  }
 });
 
 test("SEO files are served with their proper content types", async () => {

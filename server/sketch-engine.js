@@ -282,7 +282,8 @@ function submitSketchGuess(state, playerId, text) {
   // per round (Emoji has had one from the start; Sketch hadn't).
   if ((state.guessCounts.get(playerId) || 0) >= MAX_GUESSES_PER_PLAYER) return state;
 
-  const guess = String(text).trim().slice(0, 200);
+  if (typeof text !== "string") return state;
+  const guess = text.trim().slice(0, 200);
   if (guess.length === 0) return state;
 
   const correct = guess.toLowerCase() === state.word.toLowerCase();

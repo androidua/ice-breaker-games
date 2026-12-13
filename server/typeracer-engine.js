@@ -209,8 +209,9 @@ function updateProgress(state, playerId, typed) {
   const current = state.progress.get(playerId);
   if (current.finished) return state;
 
+  if (typeof typed !== "string") return state;
   const now = Date.now();
-  const requested = String(typed).slice(0, state.paragraph.length + 10);
+  const requested = typed.slice(0, state.paragraph.length + 10);
 
   // Rate cap. The min-time gate below only sets a FLOOR on elapsed time, so
   // waiting paragraph.length / MAX_CPS seconds and then pasting cleared it and

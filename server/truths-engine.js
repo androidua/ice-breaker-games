@@ -48,9 +48,11 @@ function submitStatements(state, playerId, statements, lieIndex) {
   if (state.status !== "submitting") return state;
   if (playerId !== state.presenterId) return state;
   if (!Array.isArray(statements) || statements.length !== 3) return state;
-  if (typeof lieIndex !== "number" || lieIndex < 0 || lieIndex > 2) return state;
+  // An integer: 0.5 is a lie no vote can match, so the presenter took every point.
+  if (!Number.isInteger(lieIndex) || lieIndex < 0 || lieIndex > 2) return state;
 
-  const cleaned = statements.map((s) => String(s).trim().slice(0, 200));
+  if (statements.some((s) => typeof s !== "string")) return state;
+  const cleaned = statements.map((s) => s.trim().slice(0, 200));
   if (cleaned.some((s) => s.length === 0)) return state;
 
   return {
@@ -66,7 +68,7 @@ function submitStatements(state, playerId, statements, lieIndex) {
 function submitTruthsVote(state, playerId, index) {
   if (state.status !== "voting") return state;
   if (playerId === state.presenterId) return state;
-  if (typeof index !== "number" || index < 0 || index > 2) return state;
+  if (!Number.isInteger(index) || index < 0 || index > 2) return state;
   if (state.votes.has(playerId)) return state;
 
   const votes = new Map(state.votes);

@@ -75,7 +75,7 @@ body {
   font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.16em;
-  opacity: 0.45;
+  color: #5a5a5a;
   white-space: nowrap;
 }
 
@@ -107,6 +107,16 @@ body {
   font-size: 14px;
   color: #5a5a5a;
   line-height: 1.5;
+}
+
+.lobby-intro h2 {
+  margin: 0 0 12px;
+  font-size: 16px;
+  color: #141414;
+}
+
+.lobby-intro a {
+  color: #3d5a80;
 }
 
 .lobby-intro p {
@@ -293,6 +303,12 @@ button:disabled {
   flex: 1;
 }
 
+.kick-btn {
+  font-size: 11px;
+  padding: 4px 8px;
+  border-color: #b6a88f;
+}
+
 .swatch {
   width: 12px;
   height: 12px;
@@ -342,7 +358,7 @@ button:disabled {
   font-size: 10px;
   text-transform: uppercase;
   letter-spacing: 0.1em;
-  opacity: 0.5;
+  color: #5a5a5a;
   white-space: nowrap;
 }
 
@@ -354,12 +370,11 @@ button:disabled {
   font-size: 10px;
   text-transform: uppercase;
   letter-spacing: 0.1em;
-  opacity: 0.5;
+  color: #5a5a5a;
 }
 
 .footer-version {
-  font-size: 9px;
-  opacity: 0.7;
+  font-size: 10px;
   letter-spacing: 0.12em;
 }
 
@@ -411,7 +426,7 @@ button:disabled {
   font-size: 11px;
   padding: 4px 8px;
   border-color: #c04b3a;
-  color: #c04b3a;
+  color: #9b2c2c;
 }
 
 .end-game-btn:hover {
@@ -1239,9 +1254,17 @@ button:disabled {
   background: #eef3f8;
 }
 
+/* A <dialog>: undo the browser's own box so it covers the page as before */
 .feedback-backdrop {
   position: fixed;
   inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  color: inherit;
   background: rgba(0, 0, 0, 0.45);
   display: flex;
   align-items: center;
@@ -1269,6 +1292,7 @@ button:disabled {
 }
 
 .feedback-title {
+  margin: 0;
   font-size: 15px;
   font-weight: 700;
   text-transform: uppercase;
@@ -1279,7 +1303,7 @@ button:disabled {
   border: none;
   background: none;
   font-size: 18px;
-  color: #888;
+  color: #5a5a5a;
   cursor: pointer;
   padding: 0 4px;
   text-transform: none;
@@ -1300,18 +1324,17 @@ button:disabled {
   text-transform: uppercase;
   letter-spacing: 0.06em;
   margin-bottom: 4px;
-  color: #666;
+  color: #5a5a5a;
 }
 
 .feedback-optional {
-  color: #888;
+  color: #5a5a5a;
 }
 
 .feedback-optional span {
   font-size: 10px;
   text-transform: none;
   letter-spacing: 0;
-  opacity: 0.7;
 }
 
 .feedback-types {
@@ -1361,7 +1384,6 @@ button:disabled {
 }
 
 .feedback-input:focus {
-  outline: none;
   border-color: #3d5a80;
 }
 
@@ -1386,13 +1408,14 @@ button:disabled {
 }
 
 .feedback-file-label {
+  position: relative;
   display: block;
   padding: 12px;
   border: 1px dashed #d4cbb8;
   background: #fffdf7;
   text-align: center;
   font-size: 12px;
-  color: #999;
+  color: #5a5a5a;
   cursor: pointer;
   text-transform: none;
   letter-spacing: 0;
@@ -1400,7 +1423,20 @@ button:disabled {
 
 .feedback-file-label:hover {
   border-color: #b6a88f;
-  color: #666;
+  color: #141414;
+}
+
+/* Hidden but still focusable, so the attachment works from a keyboard */
+.feedback-file-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.feedback-file-label:focus-within {
+  outline: 2px solid #3d5a80;
+  outline-offset: 2px;
 }
 
 .feedback-screenshot-preview {

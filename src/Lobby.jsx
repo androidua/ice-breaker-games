@@ -56,17 +56,22 @@ export default function Lobby({ connection, error, send }) {
               ? "Connecting…"
               : "Connection lost. Reconnecting…"}
         </div>
-        {error && <div className="error">{error}</div>}
+        {error && <div className="error" role="alert">{error}</div>}
       </div>
       <section className="lobby-intro">
+        <h2>Free multiplayer games for team calls</h2>
         <p>
-          Free browser-based party games for groups of 2 to 8 — pick a game,
-          share the room code, play instantly. No install, no signup.
+          Play together in your browser during a video call, a virtual meeting or
+          a coffee break. Host a room, share the code, and up to 8 people can join
+          from a laptop or phone. No install, no signup.
         </p>
         <p>
           Nine games: Snake Arena, Bomber Arena, Sketch &amp; Guess, Emoji
           Storytelling, Speed Trivia, Type Racer, Word Chain, Two Truths &amp;
           a Lie, Hot Take Voting.
+        </p>
+        <p>
+          <a href="/games-for-team-calls">How to play on a team call</a>
         </p>
       </section>
     </main>

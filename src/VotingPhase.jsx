@@ -1,3 +1,5 @@
+import PlayerList from "./components/PlayerList.jsx";
+
 export default function VotingPhase({ voting, room, me, send }) {
   if (!voting) return null;
 
@@ -36,16 +38,7 @@ export default function VotingPhase({ voting, room, me, send }) {
       </div>
       <div className="panel">
         <div className="leaderboard-title">Overall Leaderboard — Games Won</div>
-        <div className="players">
-          {sortedByGameWins.map((player) => (
-            <div key={player.id} className="player">
-              <span className="swatch" style={{ background: player.color }} />
-              <span translate="no">{player.name}</span>
-              <span>{`${room.gameWins?.[player.id] || 0} games won`}</span>
-              {room.hostId === player.id ? <span>★</span> : null}
-            </div>
-          ))}
-        </div>
+        <PlayerList players={sortedByGameWins} room={room} me={me} send={send} />
       </div>
     </main>
   );

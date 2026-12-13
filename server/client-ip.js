@@ -33,3 +33,18 @@ export function createClientIp({ secret = "", header = "x-origin-secret" } = {})
   clientIp.configured = Boolean(secret);
   return clientIp;
 }
+
+// The key the per-address WebSocket limits count under. One IPv6 customer gets
+// a whole /64, so counting full addresses would hand out a fresh budget per
+// address; IPv4 (also in its ::ffff: form) is used as it is.
+export function limitKey(ip) {
+  const addr = String(ip || UNTRUSTED_CLIENT).toLowerCase();
+  const mapped = addr.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
+  if (mapped) return mapped[1];
+  if (!addr.includes(":")) return addr;
+  const [head, tail] = addr.split("::");
+  const left = head ? head.split(":") : [];
+  const right = tail ? tail.split(":") : [];
+  const gap = tail === undefined ? 0 : Math.max(0, 8 - left.length - right.length);
+  return [...left, ...Array(gap).fill("0"), ...right].slice(0, 4).map((g) => g.replace(/^0+(?=.)/, "")).join(":") + "::/64";
+}

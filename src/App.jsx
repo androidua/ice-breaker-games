@@ -12,6 +12,7 @@ import WordChainGame from "./games/WordChainGame.jsx";
 import BomberGame from "./games/BomberGame.jsx";
 import HotTakeVotingGame from "./games/HotTakeVotingGame.jsx";
 import FeedbackModal from "./FeedbackModal.jsx";
+import PlayerList from "./components/PlayerList.jsx";
 import { LAST_ROOM_KEY, RESUME_TOKEN_KEY, PLAYER_ID_KEY, storageGet, storageSet, storageRemove } from "./storage.js";
 import { reportError } from "./sentry.js";
 
@@ -85,6 +86,9 @@ export default function App() {
   // Plan D session resume: "idle", "pending" (asked for our seat back, no answer
   // yet) or "failed" (the seat is gone: grace ran out or the server restarted).
   const [resume, setResume] = useState("idle");
+  // The server process behind our seat is gone, and every room with it, so a
+  // rejoin can't work. Deploys and crashes both look like this.
+  const [restarted, setRestarted] = useState(false);
   const [me, setMe] = useState({ id: null });
   const [room, setRoom] = useState(null);
   const [game, setGame] = useState(null);
@@ -106,6 +110,7 @@ export default function App() {
     let retryTimer = null;
     let attempt = 0;
     let disposed = false;
+    let boot = null; // which server process we last talked to
     let replaced = false; // another tab resumed our seat; don't fight it for the seat
 
     const connect = () => {
@@ -142,6 +147,18 @@ export default function App() {
           setConnection("replaced");
           return;
         }
+        if (event.code === 4003) {
+          // The host removed us. Forget the room, so the reconnect below lands
+          // on a clean start screen instead of asking for the seat back.
+          storageRemove("sessionStorage", RESUME_TOKEN_KEY);
+          storageRemove("sessionStorage", PLAYER_ID_KEY);
+          storageRemove("sessionStorage", LAST_ROOM_KEY);
+          setRoom(null);
+          setGame(null);
+          setVoting(null);
+          setResume("idle");
+          setError("The host removed you from the room.");
+        }
         setConnection("closed");
         scheduleReconnect();
       });
@@ -155,6 +172,13 @@ export default function App() {
         try { msg = JSON.parse(event.data); } catch { return; }
         switch (msg.type) {
           case "welcome":
+            if (msg.boot) {
+              if (boot && boot !== msg.boot) {
+                setRestarted(true);
+                setError(""); // the old process's "restarting, please refresh"
+              }
+              boot = msg.boot;
+            }
             if (resuming && !msg.resumed) {
               fresh = msg;
               break;
@@ -178,6 +202,7 @@ export default function App() {
             setRoom(msg.room);
             setError("");
             setResume("idle"); // a room message means we hold a live seat again
+            setRestarted(false);
             storageSet("sessionStorage", LAST_ROOM_KEY, msg.room.code);
             // Only a seat in a room is worth resuming, so the start screen never
             // sends a resume that can only fail.
@@ -336,17 +361,25 @@ export default function App() {
         </div>
       )}
 
-      {/* The seat is gone (grace ran out, or the server restarted). Reloading
-          lands on the lobby with the room code and name filled in; the server
+      {/* The seat is gone. After a server restart so is the room. Otherwise the
+          grace ran out: reloading lands on the lobby with the room code and name filled in; the server
           lets players (re)join during the lobby and the game-vote screen. */}
       {room && resume === "failed" && (
         <div className="disconnected-banner" role="alert">
           <span>
-            Connection lost. Rejoin room {room.code}: you can get back in
-            {room.status === "voting" ? " now" : " when the next game vote starts"}.
+            {restarted
+              ? `The server restarted, so room ${room.code} is gone. Start a new room and share its code.`
+              : `Connection lost. Rejoin room ${room.code}: you can get back in ${room.status === "voting" ? "now" : "when the next game vote starts"}.`}
           </span>
-          <button type="button" className="rejoin-btn" onClick={() => window.location.reload()}>
-            Rejoin
+          <button
+            type="button"
+            className="rejoin-btn"
+            onClick={() => {
+              if (restarted) storageRemove("sessionStorage", LAST_ROOM_KEY);
+              window.location.reload();
+            }}
+          >
+            {restarted ? "New room" : "Rejoin"}
           </button>
         </div>
       )}
@@ -366,16 +399,7 @@ export default function App() {
         <main className="lobby">
           <div className="panel">
             <div className="status">Waiting for players...</div>
-            <div className="players">
-              {room.players.map((player) => (
-                <div key={player.id} className="player">
-                  <span className="swatch" style={{ background: player.color }} />
-                  <span translate="no">{player.name}</span>
-                  <span>{`${room.gameWins?.[player.id] || 0} games won`}</span>
-                  {room.hostId === player.id ? <span>★</span> : null}
-                </div>
-              ))}
-            </div>
+            <PlayerList players={room.players} room={room} me={me} send={send} />
             <div className="status">Room code: {room.code}</div>
             {isHost && (
               <div className="actions">
@@ -384,7 +408,7 @@ export default function App() {
                 </button>
               </div>
             )}
-            {error && <div className="error">{error}</div>}
+            {error && <div className="error" role="alert">{error}</div>}
           </div>
         </main>
       )}

@@ -6,7 +6,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createClientIp, UNTRUSTED_CLIENT } from "../../server/client-ip.js";
+import { createClientIp, UNTRUSTED_CLIENT, limitKey } from "../../server/client-ip.js";
 
 const req = (headers = {}, remoteAddress = "10.0.0.1") => ({ headers, socket: { remoteAddress } });
 
@@ -48,4 +48,15 @@ test("trusted() answers the question /health reports", () => {
   assert.equal(clientIp.trusted(req({ "x-origin-secret": "s3cret" })), true);
   assert.equal(clientIp.trusted(req({})), false);
   assert.equal(createClientIp({}).trusted(req({})), true, "unconfigured: nothing is rejected");
+});
+
+test("limitKey: IPv4 as is, one key per IPv6 /64, unknown callers share one", () => {
+  assert.equal(limitKey("203.0.113.7"), "203.0.113.7");
+  assert.equal(limitKey("::ffff:203.0.113.7"), "203.0.113.7");
+  assert.equal(limitKey("2001:db8:1:2:aaaa::1"), limitKey("2001:0db8:0001:0002:bbbb:cccc:dddd:eeee"));
+  assert.notEqual(limitKey("2001:db8:1:2::1"), limitKey("2001:db8:1:3::1"));
+  assert.equal(limitKey("2001:db8::1"), limitKey("2001:db8:0:0:5::"));
+  assert.equal(limitKey("::1"), "0:0:0:0::/64");
+  assert.equal(limitKey(undefined), UNTRUSTED_CLIENT);
+  assert.equal(limitKey(UNTRUSTED_CLIENT), UNTRUSTED_CLIENT);
 });

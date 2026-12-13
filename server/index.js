@@ -4,7 +4,7 @@ import { join, extname, resolve, sep } from "path";
 import { fileURLToPath } from "url";
 import { gzip } from "zlib";
 import { monitorEventLoopDelay } from "perf_hooks";
-import { randomUUID } from "crypto";
+import { randomInt, randomUUID } from "crypto";
 import { WebSocketServer } from "ws";
 import { log, logLimited, logLifecycle, errorFields } from "./log.js";
 import { parseDsn, inspectEnvelope, createDailyCap, createIpLimiter } from "./sentry-tunnel.js";
@@ -21,7 +21,8 @@ import { createBomberState, handleBomberAction, applyImmediateMove, stepBomber, 
 import { createHotTakeState, handleHotTakeAction, allHotTakeVotesIn, revealHotTake, nextHotTakeRound, tickHotTake, serializeHotTake } from "./hottake-engine.js";
 import { topWinners } from "./scoring.js";
 import { guardedTick } from "./room-loop.js";
-import { createClientIp } from "./client-ip.js";
+import { createClientIp, limitKey, UNTRUSTED_CLIENT } from "./client-ip.js";
+import { cleanName, uniqueName } from "./names.js";
 
 const PORT = Number(process.env.PORT || process.env.SNAKE_WS_PORT || 3000);
 const SNAKE_TICK_MS = 120;
@@ -34,6 +35,17 @@ const MAX_ROOMS = Number(process.env.MAX_ROOMS || 500);
 // Plan D: how long a dropped player's seat is held for a resume. 0 removes them
 // at once (the pre-Plan D behaviour, and the test harness default).
 const RESUME_GRACE_MS = Number(process.env.RESUME_GRACE_MS || 45000);
+// Open sockets allowed per client address. Without it one laptop could hold all
+// MAX_ROOMS rooms and lock every real host out. An office shares one address, so
+// this still fits five full rooms.
+const MAX_SOCKETS_PER_IP = Number(process.env.MAX_SOCKETS_PER_IP || 40);
+// Wrong room codes allowed per address per window. There are 31^4 = 923,521
+// codes; unlimited guessing on one socket swept them in about five hours.
+const WRONG_CODE_MAX = Number(process.env.WRONG_CODE_MAX || 30);
+const WRONG_CODE_WINDOW_MS = 10 * 60 * 1000;
+// New on every start. A client that sees it change knows the restart wiped its
+// room, so it can say so instead of offering a rejoin that can't work.
+const BOOT_ID = randomUUID();
 const COLORS = [
   "#2a2a2a", // dark charcoal
   "#3d5a80", // steel blue
@@ -115,6 +127,12 @@ function hostnameOf(hostHeader) {
   if (host.startsWith("[")) return host.slice(1, host.indexOf("]") === -1 ? undefined : host.indexOf("]"));
   return host.split(":")[0];
 }
+
+// The site's pages. Everything else is a static file or a 404.
+const PAGES = new Map([
+  ["/", "index.html"],
+  ["/games-for-team-calls", "games-for-team-calls.html"],
+]);
 
 // Only Vite's content-hashed /assets/* files may be cached as immutable. Other
 // static files (favicon, icons, share image) keep stable names, so they get a
@@ -487,6 +505,9 @@ const httpServer = createServer((req, res) => {
       rooms: rooms.size,
       players: countPlayers(),
       sockets: wss.clients.size,
+      // Sockets that didn't come through Cloudflare. They all share one
+      // MAX_SOCKETS_PER_IP budget, so this must stay 0 for real players.
+      socketsUnproxied: getClientIp.configured ? socketsByIp.get(UNTRUSTED_CLIENT) || 0 : null,
       rssMB: Math.round(process.memoryUsage.rss() / (1024 * 1024)),
       // null when TRUSTED_PROXY_SECRET isn't set; otherwise whether *this*
       // request carried the edge's secret. One curl says whether the Cloudflare
@@ -626,7 +647,7 @@ const httpServer = createServer((req, res) => {
     res.end("<html><body><h2>Game server is running.</h2><p>Run <code>npm run build</code> first, or use <code>npm run dev</code> for development.</p></body></html>");
     return;
   }
-  const filePath = resolve(join(DIST_DIR, urlPath === "/" ? "index.html" : urlPath));
+  const filePath = resolve(join(DIST_DIR, PAGES.get(urlPath) || urlPath));
   if (filePath !== DIST_DIR && !filePath.startsWith(DIST_DIR + sep)) {
     res.writeHead(400);
     res.end("Bad request");
@@ -653,10 +674,11 @@ const httpServer = createServer((req, res) => {
       res.end("Not found");
       return;
     }
-    // SPA fallback — serve index.html for unmatched routes
+    // Unknown address: show the start screen, but say 404. The app has no routes
+    // of its own, and a 200 here let search engines index any made-up URL.
     readFile(join(DIST_DIR, "index.html"), (err2, html) => {
       if (!err2) {
-        sendCompressed(req, res, 200, "text/html", ".html", html);
+        sendCompressed(req, res, 404, "text/html", ".html", html);
       } else {
         res.writeHead(404);
         res.end("Not found");
@@ -694,6 +716,24 @@ function isRateLimited(clientId) {
   return limit.count > 60; // 60 messages/sec is generous for legit play
 }
 
+// ── Per-address limits ───────────────────────────────────────────
+const socketsByIp = new Map(); // limitKey -> open sockets
+const wrongCodes = createIpLimiter({ max: WRONG_CODE_MAX, windowMs: WRONG_CODE_WINDOW_MS });
+setInterval(() => wrongCodes.sweep(), WRONG_CODE_WINDOW_MS).unref();
+
+function isAllowedOrigin(origin) {
+  if (!origin) return true; // server-to-server, health checks
+  if (origin === `https://${CANONICAL_HOST}`) return true;
+  // Parse and compare the hostname exactly — a substring check would let
+  // e.g. https://localhost.evil.com through.
+  try {
+    const { hostname } = new URL(origin);
+    return hostname === "localhost" || hostname === "127.0.0.1";
+  } catch {
+    return false; // malformed Origin header
+  }
+}
+
 const wss = new WebSocketServer({
   server: httpServer,
   maxPayload: 16 * 1024, // 16 KB — no legitimate game message is larger
@@ -701,17 +741,14 @@ const wss = new WebSocketServer({
     zlibDeflateOptions: { level: 1 }, // fastest compression — server CPU is the budget, not bytes
     threshold: 128, // skip compression for tiny messages (ping/pong, small actions)
   },
-  verifyClient: ({ origin }) => {
-    if (!origin) return true; // server-to-server, health checks
-    if (origin === `https://${CANONICAL_HOST}`) return true;
-    // Parse and compare the hostname exactly — a substring check would let
-    // e.g. https://localhost.evil.com through.
-    try {
-      const { hostname } = new URL(origin);
-      return hostname === "localhost" || hostname === "127.0.0.1";
-    } catch {
-      return false; // malformed Origin header
+  verifyClient: ({ origin, req }, done) => {
+    if (!isAllowedOrigin(origin)) return done(false, 401);
+    const key = limitKey(getClientIp(req));
+    if ((socketsByIp.get(key) || 0) >= MAX_SOCKETS_PER_IP) {
+      logLimited("socket_cap", { unproxied: key === UNTRUSTED_CLIENT }, "warn"); // never the IP
+      return done(false, 429);
     }
+    done(true);
   },
 });
 
@@ -732,8 +769,14 @@ setInterval(() => {
   });
 }, 15000);
 
-wss.on("connection", (ws) => {
+wss.on("connection", (ws, req) => {
   ws.isAlive = true;
+  ws.limitKey = limitKey(getClientIp(req));
+  socketsByIp.set(ws.limitKey, (socketsByIp.get(ws.limitKey) || 0) + 1);
+  // ws reports a bad or oversized frame here and closes the socket itself.
+  // Without a listener Node turns it into an uncaught exception, so one client
+  // could spend the day's Sentry budget by sending junk.
+  ws.on("error", (err) => logLimited("socket_error", { player: ws.clientId, code: err.code }, "warn"));
   ws.on("pong", () => { ws.isAlive = true; });
 
   const clientId = `p${nextClientId++}`;
@@ -741,7 +784,7 @@ wss.on("connection", (ws) => {
   // Secret proof that this socket owns the seat it takes, for a later resume.
   // Only its owner ever sees it: never in room/state/vote_state or the logs.
   ws.resumeToken = randomUUID();
-  ws.send(JSON.stringify({ type: "welcome", id: clientId, resumeToken: ws.resumeToken }));
+  ws.send(JSON.stringify({ type: "welcome", id: clientId, resumeToken: ws.resumeToken, boot: BOOT_ID }));
 
   ws.on("message", (raw) => {
     if (ws.replaced) return; // its seat was resumed on a newer socket; ignore stragglers
@@ -777,6 +820,9 @@ wss.on("connection", (ws) => {
 
   ws.on("close", (code) => {
     rateLimits.delete(clientId);
+    const open = socketsByIp.get(ws.limitKey) - 1;
+    if (open > 0) socketsByIp.set(ws.limitKey, open);
+    else socketsByIp.delete(ws.limitKey);
     const playerId = playerIdFor(clientId);
     socketToPlayer.delete(clientId);
     handleSocketClose(ws, playerId, code);
@@ -794,6 +840,7 @@ function handleMessage(ws, clientId, message) {
     case "join":       handleJoin(ws, playerId, message.code, message.name); break;
     case "resume":     handleResume(ws, clientId, message.token); break;
     case "start":      handleStart(playerId); break;
+    case "kick":       handleKick(ws, playerId, message.id); break;
     case "restart":    handleRestart(playerId); break;
     case "endGame":    handleEndGame(playerId); break;
     case "skipPhase":  handleSkipPhase(playerId); break;
@@ -807,13 +854,6 @@ function handleMessage(ws, clientId, message) {
 }
 
 // ── Room lifecycle ───────────────────────────────────────────────
-
-// Names arrive straight off the wire, so anything that isn't a non-blank string
-// becomes the default rather than throwing on .slice().
-function cleanName(name) {
-  if (typeof name !== "string") return "Player";
-  return name.trim().slice(0, 16) || "Player";
-}
 
 // First palette colour no current player is using. Indexing by player count
 // hands out duplicates once someone leaves and a new player joins.
@@ -897,10 +937,18 @@ function handleJoin(ws, clientId, code, name) {
     ws.send(JSON.stringify({ type: "error", message: "You are already in a room." }));
     return;
   }
+  // Checked before the lookup: past the limit a right code is refused too, or a
+  // guesser would simply carry on until one worked.
+  if (wrongCodes.spent(ws.limitKey)) {
+    logLimited("wrong_code_limit", {}, "warn");
+    ws.send(JSON.stringify({ type: "error", message: "Too many wrong room codes. Please wait a few minutes and try again." }));
+    return;
+  }
   const room = typeof code === "string" || typeof code === "number"
     ? rooms.get(String(code).trim().toUpperCase())
     : null;
   if (!room) {
+    wrongCodes.hit(ws.limitKey);
     ws.send(JSON.stringify({ type: "error", message: "Room not found." }));
     return;
   }
@@ -918,7 +966,9 @@ function handleJoin(ws, clientId, code, name) {
   }
 
   room.players.set(clientId, {
-    id: clientId, name: cleanName(name), ws, color: pickColor(room), connected: true, resumeToken: ws.resumeToken,
+    id: clientId,
+    name: uniqueName(cleanName(name), Array.from(room.players.values(), (p) => p.name)),
+    ws, color: pickColor(room), connected: true, resumeToken: ws.resumeToken,
   });
   sessions.set(ws.resumeToken, { playerId: clientId, roomCode: room.code });
   if (!room.gameWins.has(clientId)) room.gameWins.set(clientId, 0);
@@ -933,6 +983,30 @@ function handleStart(clientId) {
   if (!room || room.hostId !== clientId) return;
   if (room.status !== "lobby") return;
   startVoting(room);
+}
+
+// The host removes a player. The room moves to a new code at the same time, so
+// someone who guessed or was passed the old one can't walk straight back in.
+// (Blocking their address instead would also block colleagues who share it.)
+function handleKick(ws, clientId, targetId) {
+  const room = findRoomByPlayer(clientId);
+  if (!room || room.hostId !== clientId) return;
+  if (targetId === clientId || !room.players.has(targetId)) return;
+  // A stand-in only holds the role until the host is back (handleSocketClose).
+  // They must not be able to empty the room, or remove the host, meanwhile.
+  if (room.hostReturnsTo) {
+    ws.send(JSON.stringify({ type: "error", message: "Only the original host can remove players. They're reconnecting." }));
+    return;
+  }
+  const target = room.players.get(targetId).ws;
+  const oldCode = room.code;
+  room.code = generateRoomCode(); // while the old code is still taken, so it can't be drawn again
+  rooms.delete(oldCode);
+  rooms.set(room.code, room);
+  room.players.forEach((p) => { sessions.get(p.resumeToken).roomCode = room.code; });
+  logLifecycle("player_kicked", { room: oldCode, newRoom: room.code, player: targetId });
+  handleDisconnect(targetId, 4003);
+  if (target.readyState === target.OPEN) target.close(4003, "removed");
 }
 
 function handleRestart(clientId) {
@@ -1396,7 +1470,9 @@ function getSnakeRoundWinner(room) {
 function handleVote(clientId, game) {
   const room = findRoomByPlayer(clientId);
   if (!room || room.status !== "voting") return;
-  room.votingState = submitVote(room.votingState, clientId, game);
+  const next = submitVote(room.votingState, clientId, game);
+  if (next === room.votingState) return; // refused, or the same vote again
+  room.votingState = next;
   broadcastVotingState(room);
 
   if (allVotesIn(room.votingState, room.players.size)) {
@@ -1464,6 +1540,10 @@ function handleGameAction(ws, clientId, action) {
     return;
   }
 
+  // An action the engine refuses returns the same state object. It must not cost
+  // a broadcast: eight players each get one copy per message, so a loop of junk
+  // actions was an eightfold amplifier.
+  const before = room.game;
   try {
     switch (room.currentGame) {
       case "truths":
@@ -1474,6 +1554,7 @@ function handleGameAction(ws, clientId, action) {
           break;
         }
         room.game = handleTruthsAction(room.game, clientId, action);
+        if (room.game === before) break;
         if (room.game.status === "voting" && allTruthsVotesIn(room.game)) {
           triggerTruthsReveal(room);
         } else {
@@ -1482,6 +1563,7 @@ function handleGameAction(ws, clientId, action) {
         break;
       case "emoji": {
         room.game = handleEmojiAction(room.game, clientId, action);
+        if (room.game === before) break;
         // The phase timer keeps running into the guessing phase (see
         // startEmojiComposeTimer) so the round self-resolves on timeout;
         // early-reveal still fires when everyone has guessed or run out of tries.
@@ -1493,10 +1575,7 @@ function handleGameAction(ws, clientId, action) {
         break;
       }
       case "sketch": {
-        const before = room.game;
         room.game = handleSketchAction(before, clientId, action);
-        // An action the engine refused (over a cap, wrong phase, not the
-        // drawer) changes nothing, so it must not cost a broadcast either.
         if (room.game === before) break;
         if (action.kind === "draw" && room.game.strokes.length === before.strokes.length + 1) {
           // Just the new stroke: the whole canvas per stroke, per player, is
@@ -1521,6 +1600,7 @@ function handleGameAction(ws, clientId, action) {
           break;
         }
         room.game = handleTriviaAction(room.game, clientId, action);
+        if (room.game === before) break;
         // Only the question phase can be completed by answers. Without the
         // status check, any action during `reveal` (or `round_complete`, where
         // the answers of the last question are still on the state) re-ran the
@@ -1533,6 +1613,7 @@ function handleGameAction(ws, clientId, action) {
         break;
       case "typeracer":
         room.game = handleTyperacerAction(room.game, clientId, action);
+        if (room.game === before) break;
         if (room.game.status === "racing" && allTyperacerFinished(room.game)) {
           triggerTyperacerReveal(room);
         } else {
@@ -1541,6 +1622,7 @@ function handleGameAction(ws, clientId, action) {
         break;
       case "wordchain":
         room.game = handleWordChainAction(room.game, clientId, action);
+        if (room.game === before) break;
         broadcastGameState(room);
         break;
       case "bomber":
@@ -1549,6 +1631,7 @@ function handleGameAction(ws, clientId, action) {
         break;
       case "hottake":
         room.game = handleHotTakeAction(room.game, clientId, action);
+        if (room.game === before) break;
         if (room.game.status === "voting" && allHotTakeVotesIn(room.game)) {
           triggerHotTakeReveal(room);
         } else {
@@ -1588,8 +1671,9 @@ function handleStopInput(clientId) {
   const room = findRoomByPlayer(clientId);
   if (!room || room.status !== "playing") return;
   if (room.currentGame === "bomber") {
-    room.game = handleBomberAction(room.game, clientId, { kind: "stop" });
-    broadcastGameState(room);
+    const before = room.game;
+    room.game = handleBomberAction(before, clientId, { kind: "stop" });
+    if (room.game !== before) broadcastGameState(room);
   }
 }
 
@@ -2139,7 +2223,7 @@ function generateRoomCode() {
   let code = "";
   do {
     code = Array.from({ length: 4 })
-      .map(() => alphabet[Math.floor(Math.random() * alphabet.length)])
+      .map(() => alphabet[randomInt(alphabet.length)]) // not Math.random: its next codes can be predicted
       .join("");
   } while (rooms.has(code));
   return code;

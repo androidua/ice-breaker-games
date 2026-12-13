@@ -79,7 +79,7 @@ snake.
 
 ## Still open
 
-Nothing below is fixed. Ordered by how much a real player would notice.
+Ordered by how much a real player would notice. **Fixed in v1.23.0 (2026-12-13): #1, #3 and #7.** The rest are open.
 
 | # | Game | Finding | Ref |
 |---|---|---|---|

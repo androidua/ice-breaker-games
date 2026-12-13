@@ -59,7 +59,8 @@ function submitWord(state, playerId, word) {
   if (state.status !== "playing") return state;
   if (playerId !== state.currentPlayerId) return state;
 
-  const w = String(word).trim().toLowerCase().replace(/[^a-z]/g, "");
+  if (typeof word !== "string") return state;
+  const w = word.trim().toLowerCase().replace(/[^a-z]/g, "");
   if (w.length === 0) return state;
 
   // Must start with last letter of current word (if there is one)
